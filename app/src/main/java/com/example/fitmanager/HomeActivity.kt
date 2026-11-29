@@ -1,11 +1,10 @@
 package com.example.fitmanager
 
-import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
-import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -14,27 +13,24 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import java.time.LocalDate
 
-class DetalheExercicioActivity : AppCompatActivity() {
-
-    // Informações enviadas pelas telas de Home e Treinos: qual treino e qual exercício dele
-    companion object {
-        const val EXTRA_TREINO_ID = "treino_id"
-        const val EXTRA_INDICE = "indice"
-    }
+class HomeActivity : AppCompatActivity() {
 
     private val auth = FirebaseAuth.getInstance()
+    private val db = FirebaseFirestore.getInstance()
     private var uid = ""
-    private var treinoId = ""
-    private var indice = -1
 
-    private var ouvinte: ListenerRegistration? = null
+    private var treinos = listOf<Treino>()
+
+    private var ouvinteUsuario: ListenerRegistration? = null
+    private var ouvinteTreinos: ListenerRegistration? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Sem usuário logado, volta para o Login
         val usuario = auth.currentUser
         if (usuario == null) {
             irParaLogin()
@@ -42,82 +38,126 @@ class DetalheExercicioActivity : AppCompatActivity() {
         }
         uid = usuario.uid
 
-        // Sem saber qual exercício abrir, não há o que mostrar
-        treinoId = intent.getStringExtra(EXTRA_TREINO_ID).orEmpty()
-        indice = intent.getIntExtra(EXTRA_INDICE, -1)
-        if (treinoId.isEmpty() || indice < 0) {
-            finish()
-            return
-        }
-
         enableEdgeToEdge()
-        setContentView(R.layout.activity_detalhe_exercicio)
+        setContentView(R.layout.activity_home)
         ajustarBarras()
 
-        findViewById<View>(R.id.btnVoltar).setOnClickListener { finish() }
-        findViewById<View>(R.id.btnDemonstracao).setOnClickListener { mostrarPopupDemonstracao() }
+        findViewById<View>(R.id.fabGymBot).setOnClickListener {
+            startActivity(Intent(this, ChatActivity::class.java))
+        }
 
-        BarraNavegacao.configurar(this, ItemNav.TREINOS)
+        findViewById<View>(R.id.btnVerProximo1).setOnClickListener { abrirTreinos() }
+        findViewById<View>(R.id.btnVerProximo2).setOnClickListener { abrirTreinos() }
+
+        BarraNavegacao.configurar(this, ItemNav.HOME)
     }
 
     override fun onStart() {
         super.onStart()
-        if (uid.isEmpty() || treinoId.isEmpty()) return
-        observarTreino()
+        if (uid.isEmpty()) return
+        observarUsuario()
+        observarTreinos()
     }
 
     override fun onStop() {
         super.onStop()
-        ouvinte?.remove()
+        ouvinteUsuario?.remove()
+        ouvinteTreinos?.remove()
     }
 
-    // Lê o treino no Firestore e mostra o exercício escolhido (atualiza se o instrutor mudar algo)
-    private fun observarTreino() {
-        ouvinte = TreinosRepositorio.observarTreino(
+    private fun observarUsuario() {
+        ouvinteUsuario = db.collection("usuarios").document(uid)
+            .addSnapshotListener { doc, erro ->
+                if (erro != null || doc == null) return@addSnapshotListener
+                val primeiroNome = doc.getString("nome").orEmpty().trim().substringBefore(" ")
+                findViewById<TextView>(R.id.txtSaudacao).text =
+                    if (primeiroNome.isEmpty()) "Bem-vindo" else "Bem-vindo, $primeiroNome"
+            }
+    }
+
+    private fun observarTreinos() {
+        ouvinteTreinos = TreinosRepositorio.observar(
             uid,
-            treinoId,
-            aoMudar = { treino -> mostrarExercicio(treino) },
+            aoMudar = { lista ->
+                treinos = lista
+                renderizar()
+            },
             aoErro = { erro ->
-                Log.e("FIREBASE", "Erro ao ler o exercício", erro)
-                Toast.makeText(this, "Não foi possível carregar o exercício", Toast.LENGTH_SHORT).show()
+                Log.e("FIREBASE", "Erro ao ler os treinos", erro)
+                Toast.makeText(this, "Não foi possível carregar os treinos", Toast.LENGTH_SHORT).show()
             }
         )
     }
 
-    private fun mostrarExercicio(treino: Treino?) {
-        val exercicio = treino?.exercicios?.getOrNull(indice)
+    private fun renderizar() {
+        val hoje = LocalDate.now()
+        montarTreinoDoDia(DiasTreino.treinoDoDia(treinos, hoje))
+        montarProximos(DiasTreino.proximos(treinos, hoje))
+    }
 
-        // O treino ou o exercício deixou de existir (ex.: o instrutor removeu)
-        if (treino == null || exercicio == null) {
-            Toast.makeText(this, "Este exercício não está mais disponível", Toast.LENGTH_SHORT).show()
-            finish()
+    private fun montarTreinoDoDia(treino: Treino?) {
+        val titulo = findViewById<TextView>(R.id.txtTreinoDia)
+        val aviso = findViewById<TextView>(R.id.txtSemTreino)
+        val container = findViewById<LinearLayout>(R.id.containerTreinoDia)
+        container.removeAllViews()
+
+        if (treino == null) {
+            titulo.text = "Treino do Dia"
+            aviso.visibility = View.VISIBLE
             return
         }
 
-        findViewById<TextView>(R.id.txtGrupoHeader).text = treino.nome
-        findViewById<TextView>(R.id.txtNomeExercicio).text = exercicio.nome
-        findViewById<TextView>(R.id.txtResumo).text =
-            "${treino.nome} · ${exercicio.series} séries · ${exercicio.repeticoes} repetições"
-        findViewById<TextView>(R.id.txtEquipamentos).text =
-            if (exercicio.equipamentos.isEmpty()) {
-                "Nenhum equipamento informado"
-            } else {
-                exercicio.equipamentos.joinToString("\n") { "• $it" }
+        aviso.visibility = View.GONE
+        titulo.text = "Treino do Dia: ${treino.nome.uppercase(LOCALE_BR)}"
+
+        treino.exercicios.forEachIndexed { indice, exercicio ->
+            val linha = layoutInflater.inflate(R.layout.item_exercicio_linha, container, false)
+            linha.findViewById<TextView>(R.id.txtNomeExercicio).text = exercicio.nome
+            linha.findViewById<TextView>(R.id.txtCarga).text = exercicio.resumoCarga
+
+            // O último exercício do card fica sem divisor
+            linha.findViewById<View>(R.id.divisor).visibility =
+                if (indice == treino.exercicios.lastIndex) View.GONE else View.VISIBLE
+
+            linha.findViewById<View>(R.id.linhaExercicio).setOnClickListener {
+                abrirDetalhe(treino, indice)
             }
+            container.addView(linha)
+        }
     }
 
-    // Popup informando onde o vídeo do YouTube seria exibido
-    private fun mostrarPopupDemonstracao() {
-        val dialog = Dialog(this)
-        dialog.setContentView(R.layout.dialog_demonstracao)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.85).toInt(),
-            ViewGroup.LayoutParams.WRAP_CONTENT
+    private fun montarProximos(proximos: List<Treino>) {
+        val visibilidade = if (proximos.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.txtTituloProximos).visibility = visibilidade
+        findViewById<View>(R.id.linhaProximos).visibility = visibilidade
+
+        val cards = listOf(
+            Pair(R.id.cardProximo1, R.id.txtProximo1),
+            Pair(R.id.cardProximo2, R.id.txtProximo2)
         )
 
-        dialog.findViewById<View>(R.id.btnFecharDemo).setOnClickListener { dialog.dismiss() }
-        dialog.show()
+        cards.forEachIndexed { indice, (idCard, idTexto) ->
+            val card = findViewById<View>(idCard)
+            val treino = proximos.getOrNull(indice)
+
+            if (treino == null) {
+                card.visibility = View.INVISIBLE
+            } else {
+                card.visibility = View.VISIBLE
+                findViewById<TextView>(idTexto).text = treino.nome
+            }
+        }
+    }
+
+    private fun abrirTreinos() {
+        startActivity(Intent(this, TreinosActivity::class.java))
+    }
+
+    private fun abrirDetalhe(treino: Treino, indice: Int) {
+        val intent = Intent(this, DetalheExercicioActivity::class.java)
+        intent.putExtra(DetalheExercicioActivity.EXTRA_TREINO_ID, treino.id)
+        intent.putExtra(DetalheExercicioActivity.EXTRA_INDICE, indice)
+        startActivity(intent)
     }
 
     private fun irParaLogin() {
@@ -128,7 +168,7 @@ class DetalheExercicioActivity : AppCompatActivity() {
     }
 
     private fun ajustarBarras() {
-        val header = findViewById<View>(R.id.headerDetalhe)
+        val header = findViewById<View>(R.id.headerHome)
         val bottomNav = findViewById<View>(R.id.bottomNav)
         val topOriginal = header.paddingTop
         val bottomOriginal = bottomNav.paddingBottom

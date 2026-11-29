@@ -1,34 +1,25 @@
 package com.example.fitmanager
 
-import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
-import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
 
-class DetalheExercicioActivity : AppCompatActivity() {
-
-    // Informações enviadas pelas telas de Home e Treinos: qual treino e qual exercício dele
-    companion object {
-        const val EXTRA_TREINO_ID = "treino_id"
-        const val EXTRA_INDICE = "indice"
-    }
+class TreinosActivity : AppCompatActivity() {
 
     private val auth = FirebaseAuth.getInstance()
     private var uid = ""
-    private var treinoId = ""
-    private var indice = -1
-
     private var ouvinte: ListenerRegistration? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,28 +33,25 @@ class DetalheExercicioActivity : AppCompatActivity() {
         }
         uid = usuario.uid
 
-        // Sem saber qual exercício abrir, não há o que mostrar
-        treinoId = intent.getStringExtra(EXTRA_TREINO_ID).orEmpty()
-        indice = intent.getIntExtra(EXTRA_INDICE, -1)
-        if (treinoId.isEmpty() || indice < 0) {
-            finish()
-            return
-        }
-
         enableEdgeToEdge()
-        setContentView(R.layout.activity_detalhe_exercicio)
+        setContentView(R.layout.activity_treinos)
         ajustarBarras()
 
-        findViewById<View>(R.id.btnVoltar).setOnClickListener { finish() }
-        findViewById<View>(R.id.btnDemonstracao).setOnClickListener { mostrarPopupDemonstracao() }
+        // A seta leva de volta para a Home, limpando as telas que estiverem por cima dela
+        findViewById<View>(R.id.btnVoltar).setOnClickListener {
+            val intent = Intent(this, HomeActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            startActivity(intent)
+        }
 
         BarraNavegacao.configurar(this, ItemNav.TREINOS)
     }
 
+    // O ouvinte do Firestore liga quando a tela aparece e desliga quando ela sai
     override fun onStart() {
         super.onStart()
-        if (uid.isEmpty() || treinoId.isEmpty()) return
-        observarTreino()
+        if (uid.isEmpty()) return
+        observarTreinos()
     }
 
     override fun onStop() {
@@ -71,53 +59,61 @@ class DetalheExercicioActivity : AppCompatActivity() {
         ouvinte?.remove()
     }
 
-    // Lê o treino no Firestore e mostra o exercício escolhido (atualiza se o instrutor mudar algo)
-    private fun observarTreino() {
-        ouvinte = TreinosRepositorio.observarTreino(
+    // Lê os treinos do aluno (usuarios/{uid}/treinos) e atualiza a lista sempre que algo mudar
+    private fun observarTreinos() {
+        ouvinte = TreinosRepositorio.observar(
             uid,
-            treinoId,
-            aoMudar = { treino -> mostrarExercicio(treino) },
+            aoMudar = { treinos -> montarLista(treinos) },
             aoErro = { erro ->
-                Log.e("FIREBASE", "Erro ao ler o exercício", erro)
-                Toast.makeText(this, "Não foi possível carregar o exercício", Toast.LENGTH_SHORT).show()
+                Log.e("FIREBASE", "Erro ao ler os treinos", erro)
+                Toast.makeText(this, "Erro: ${erro.message}", Toast.LENGTH_LONG).show()
             }
         )
     }
 
-    private fun mostrarExercicio(treino: Treino?) {
-        val exercicio = treino?.exercicios?.getOrNull(indice)
+    // Monta um card por treino, com uma linha para cada exercício
+    private fun montarLista(treinos: List<Treino>) {
+        val container = findViewById<LinearLayout>(R.id.listaTreinos)
+        container.removeAllViews()
 
-        // O treino ou o exercício deixou de existir (ex.: o instrutor removeu)
-        if (treino == null || exercicio == null) {
-            Toast.makeText(this, "Este exercício não está mais disponível", Toast.LENGTH_SHORT).show()
-            finish()
+        if (treinos.isEmpty()) {
+            val vazio = TextView(this)
+            vazio.text = "Você ainda não tem treinos cadastrados."
+            vazio.setTextColor(ContextCompat.getColor(this, R.color.fm_muted))
+            vazio.setPadding(0, 24, 0, 0)
+            container.addView(vazio)
             return
         }
 
-        findViewById<TextView>(R.id.txtGrupoHeader).text = treino.nome
-        findViewById<TextView>(R.id.txtNomeExercicio).text = exercicio.nome
-        findViewById<TextView>(R.id.txtResumo).text =
-            "${treino.nome} · ${exercicio.series} séries · ${exercicio.repeticoes} repetições"
-        findViewById<TextView>(R.id.txtEquipamentos).text =
-            if (exercicio.equipamentos.isEmpty()) {
-                "Nenhum equipamento informado"
-            } else {
-                exercicio.equipamentos.joinToString("\n") { "• $it" }
+        for (treino in treinos) {
+            val card = layoutInflater.inflate(R.layout.item_grupo_treino, container, false)
+            card.findViewById<TextView>(R.id.txtGrupo).text = treino.nome.uppercase(LOCALE_BR)
+            val linhas = card.findViewById<LinearLayout>(R.id.containerExercicios)
+
+            treino.exercicios.forEachIndexed { indice, exercicio ->
+                val linha = layoutInflater.inflate(R.layout.item_exercicio_linha, linhas, false)
+                linha.findViewById<TextView>(R.id.txtNomeExercicio).text = exercicio.nome
+                linha.findViewById<TextView>(R.id.txtCarga).text = exercicio.resumoCarga
+
+                // O último exercício do card fica sem divisor
+                linha.findViewById<View>(R.id.divisor).visibility =
+                    if (indice == treino.exercicios.lastIndex) View.GONE else View.VISIBLE
+
+                linha.findViewById<View>(R.id.linhaExercicio).setOnClickListener {
+                    abrirDetalhe(treino, indice)
+                }
+                linhas.addView(linha)
             }
+            container.addView(card)
+        }
     }
 
-    // Popup informando onde o vídeo do YouTube seria exibido
-    private fun mostrarPopupDemonstracao() {
-        val dialog = Dialog(this)
-        dialog.setContentView(R.layout.dialog_demonstracao)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.85).toInt(),
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-
-        dialog.findViewById<View>(R.id.btnFecharDemo).setOnClickListener { dialog.dismiss() }
-        dialog.show()
+    // Envia o treino e a posição do exercício escolhido para a tela de detalhe
+    private fun abrirDetalhe(treino: Treino, indice: Int) {
+        val intent = Intent(this, DetalheExercicioActivity::class.java)
+        intent.putExtra(DetalheExercicioActivity.EXTRA_TREINO_ID, treino.id)
+        intent.putExtra(DetalheExercicioActivity.EXTRA_INDICE, indice)
+        startActivity(intent)
     }
 
     private fun irParaLogin() {
@@ -128,7 +124,7 @@ class DetalheExercicioActivity : AppCompatActivity() {
     }
 
     private fun ajustarBarras() {
-        val header = findViewById<View>(R.id.headerDetalhe)
+        val header = findViewById<View>(R.id.headerTreinos)
         val bottomNav = findViewById<View>(R.id.bottomNav)
         val topOriginal = header.paddingTop
         val bottomOriginal = bottomNav.paddingBottom
