@@ -2,52 +2,37 @@ package com.example.fitmanager
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-
-// Modelo de um exercício (dados de exemplo, sem banco por enquanto)
-data class Exercicio(
-    val nome: String,
-    val grupo: String,
-    val carga: String,
-    val series: Int,
-    val repeticoes: Int,
-    val equipamentos: List<String>
-)
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.ListenerRegistration
 
 class TreinosActivity : AppCompatActivity() {
 
-    private val exercicios = listOf(
-        Exercicio("Supino Reto", "Peito", "20kg", 4, 12,
-            listOf("Banco de Supino", "Barra", "2x Anilhas de 10kg")),
-        Exercicio("Supino Inclinado", "Peito", "25kg", 4, 12,
-            listOf("Banco Inclinado", "Barra", "2x Anilhas de 10kg")),
-        Exercicio("Voador", "Peito", "45kg", 3, 12,
-            listOf("Máquina Voador")),
-
-        Exercicio("Puxada Frontal", "Costas", "40kg", 4, 15,
-            listOf("Polia Alta", "Barra de Puxada")),
-        Exercicio("Remada Alta", "Costas", "45kg", 3, 15,
-            listOf("Máquina de Remada")),
-        Exercicio("Remada Baixa", "Costas", "30kg", 3, 15,
-            listOf("Polia Baixa", "Triângulo")),
-
-        Exercicio("Agachamento", "Perna", "40kg", 4, 12,
-            listOf("Barra", "Rack de Agachamento", "Anilhas")),
-        Exercicio("Leg Press", "Perna", "80kg", 3, 12,
-            listOf("Máquina Leg Press")),
-        Exercicio("Cadeira Extensora", "Perna", "45kg", 3, 12,
-            listOf("Cadeira Extensora"))
-    )
+    private val auth = FirebaseAuth.getInstance()
+    private var uid = ""
+    private var ouvinte: ListenerRegistration? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Sem usuário logado, volta para o Login
+        val usuario = auth.currentUser
+        if (usuario == null) {
+            irParaLogin()
+            return
+        }
+        uid = usuario.uid
+
         enableEdgeToEdge()
         setContentView(R.layout.activity_treinos)
         ajustarBarras()
@@ -59,32 +44,63 @@ class TreinosActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
-        montarLista()
         BarraNavegacao.configurar(this, ItemNav.TREINOS)
     }
 
-    // Monta um card por grupo muscular, com uma linha para cada exercício
-    private fun montarLista() {
+    // O ouvinte do Firestore liga quando a tela aparece e desliga quando ela sai
+    override fun onStart() {
+        super.onStart()
+        if (uid.isEmpty()) return
+        observarTreinos()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ouvinte?.remove()
+    }
+
+    // Lê os treinos do aluno (usuarios/{uid}/treinos) e atualiza a lista sempre que algo mudar
+    private fun observarTreinos() {
+        ouvinte = TreinosRepositorio.observar(
+            uid,
+            aoMudar = { treinos -> montarLista(treinos) },
+            aoErro = { erro ->
+                Log.e("FIREBASE", "Erro ao ler os treinos", erro)
+                Toast.makeText(this, "Erro: ${erro.message}", Toast.LENGTH_LONG).show()
+            }
+        )
+    }
+
+    // Monta um card por treino, com uma linha para cada exercício
+    private fun montarLista(treinos: List<Treino>) {
         val container = findViewById<LinearLayout>(R.id.listaTreinos)
         container.removeAllViews()
 
-        for ((grupo, lista) in exercicios.groupBy { it.grupo }) {
+        if (treinos.isEmpty()) {
+            val vazio = TextView(this)
+            vazio.text = "Você ainda não tem treinos cadastrados."
+            vazio.setTextColor(ContextCompat.getColor(this, R.color.fm_muted))
+            vazio.setPadding(0, 24, 0, 0)
+            container.addView(vazio)
+            return
+        }
+
+        for (treino in treinos) {
             val card = layoutInflater.inflate(R.layout.item_grupo_treino, container, false)
-            card.findViewById<TextView>(R.id.txtGrupo).text = grupo.uppercase()
+            card.findViewById<TextView>(R.id.txtGrupo).text = treino.nome.uppercase(LOCALE_BR)
             val linhas = card.findViewById<LinearLayout>(R.id.containerExercicios)
 
-            lista.forEachIndexed { indice, exercicio ->
+            treino.exercicios.forEachIndexed { indice, exercicio ->
                 val linha = layoutInflater.inflate(R.layout.item_exercicio_linha, linhas, false)
                 linha.findViewById<TextView>(R.id.txtNomeExercicio).text = exercicio.nome
-                linha.findViewById<TextView>(R.id.txtCarga).text =
-                    "${exercicio.carga} · ${exercicio.repeticoes}x"
+                linha.findViewById<TextView>(R.id.txtCarga).text = exercicio.resumoCarga
 
                 // O último exercício do card fica sem divisor
                 linha.findViewById<View>(R.id.divisor).visibility =
-                    if (indice == lista.lastIndex) View.GONE else View.VISIBLE
+                    if (indice == treino.exercicios.lastIndex) View.GONE else View.VISIBLE
 
                 linha.findViewById<View>(R.id.linhaExercicio).setOnClickListener {
-                    abrirDetalhe(exercicio)
+                    abrirDetalhe(treino, indice)
                 }
                 linhas.addView(linha)
             }
@@ -92,18 +108,19 @@ class TreinosActivity : AppCompatActivity() {
         }
     }
 
-    // Envia os dados do exercício escolhido para a tela de detalhe
-    private fun abrirDetalhe(exercicio: Exercicio) {
+    // Envia o treino e a posição do exercício escolhido para a tela de detalhe
+    private fun abrirDetalhe(treino: Treino, indice: Int) {
         val intent = Intent(this, DetalheExercicioActivity::class.java)
-        intent.putExtra(DetalheExercicioActivity.EXTRA_NOME, exercicio.nome)
-        intent.putExtra(DetalheExercicioActivity.EXTRA_GRUPO, exercicio.grupo)
-        intent.putExtra(DetalheExercicioActivity.EXTRA_SERIES, exercicio.series)
-        intent.putExtra(DetalheExercicioActivity.EXTRA_REPETICOES, exercicio.repeticoes)
-        intent.putStringArrayListExtra(
-            DetalheExercicioActivity.EXTRA_EQUIPAMENTOS,
-            ArrayList(exercicio.equipamentos)
-        )
+        intent.putExtra(DetalheExercicioActivity.EXTRA_TREINO_ID, treino.id)
+        intent.putExtra(DetalheExercicioActivity.EXTRA_INDICE, indice)
         startActivity(intent)
+    }
+
+    private fun irParaLogin() {
+        val intent = Intent(this, LoginActivity::class.java)
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        startActivity(intent)
+        finish()
     }
 
     private fun ajustarBarras() {
