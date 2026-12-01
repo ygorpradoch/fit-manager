@@ -202,37 +202,66 @@ class AulasActivity : AppCompatActivity() {
         }
     }
 
-    // coloca o uid do aluno na lista da aula e soma 1 nos matriculados
+    // usa transacao para conferir a vaga no banco na hora de gravar,
+    // assim dois alunos nao conseguem pegar a mesma ultima vaga
     private fun inscrever(aula: Aula) {
         val uid = auth.currentUser?.uid ?: return
+        val ref = db.collection("aulas").document(aula.id)
 
-        db.collection("aulas").document(aula.id)
-            .update(
+        db.runTransaction { transacao ->
+            val doc = transacao.get(ref)
+            val vagas = doc.getLong("vagas") ?: 0
+            val matriculados = doc.getLong("matriculados") ?: 0
+            val alunos = doc.get("alunos") as? List<*> ?: emptyList<Any>()
+
+            if (alunos.contains(uid)) {
+                throw Exception("Você já está inscrito nesta aula")
+            }
+            if (matriculados >= vagas) {
+                throw Exception("Não há mais vagas nesta aula")
+            }
+
+            transacao.update(
+                ref,
                 "alunos", FieldValue.arrayUnion(uid),
-                "matriculados", FieldValue.increment(1)
+                "matriculados", matriculados + 1
             )
+        }
             .addOnSuccessListener {
                 Toast.makeText(this, "Inscrição confirmada!", Toast.LENGTH_SHORT).show()
             }
-            .addOnFailureListener {
-                Toast.makeText(this, "Não foi possível se inscrever", Toast.LENGTH_SHORT).show()
+            .addOnFailureListener { e ->
+                Log.e("FIREBASE", "Erro ao se inscrever", e)
+                Toast.makeText(this, e.message ?: "Não foi possível se inscrever", Toast.LENGTH_SHORT).show()
             }
     }
 
-    // tira o uid do aluno da lista da aula e diminui 1 nos matriculados
+    // mesma ideia: so diminui se o aluno ainda estiver na lista
     private fun cancelarInscricao(aula: Aula) {
         val uid = auth.currentUser?.uid ?: return
+        val ref = db.collection("aulas").document(aula.id)
 
-        db.collection("aulas").document(aula.id)
-            .update(
+        db.runTransaction { transacao ->
+            val doc = transacao.get(ref)
+            val matriculados = doc.getLong("matriculados") ?: 0
+            val alunos = doc.get("alunos") as? List<*> ?: emptyList<Any>()
+
+            if (!alunos.contains(uid)) {
+                throw Exception("Você não está inscrito nesta aula")
+            }
+
+            transacao.update(
+                ref,
                 "alunos", FieldValue.arrayRemove(uid),
-                "matriculados", FieldValue.increment(-1)
+                "matriculados", maxOf(matriculados - 1, 0)
             )
+        }
             .addOnSuccessListener {
                 Toast.makeText(this, "Reserva cancelada.", Toast.LENGTH_SHORT).show()
             }
-            .addOnFailureListener {
-                Toast.makeText(this, "Não foi possível cancelar", Toast.LENGTH_SHORT).show()
+            .addOnFailureListener { e ->
+                Log.e("FIREBASE", "Erro ao cancelar a inscrição", e)
+                Toast.makeText(this, e.message ?: "Não foi possível cancelar", Toast.LENGTH_SHORT).show()
             }
     }
 

@@ -1,6 +1,7 @@
 package com.example.fitmanager
 
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -15,13 +16,19 @@ import androidx.core.text.buildSpannedString
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
 
 class MontarTreinoActivity : AppCompatActivity() {
 
     companion object {
+        const val EXTRA_UID_ALUNO = "uid_aluno"
         const val EXTRA_NOME_ALUNO = "nome_aluno"
-        const val EXTRA_MATRICULA = "matricula"
+        const val EXTRA_EMAIL = "email_aluno"
     }
+
+    private val db = FirebaseFirestore.getInstance()
+    private var uidAluno = ""
 
     private val tipos = listOf("Musculação", "Funcional", "Cardio")
     private val dias = listOf(
@@ -40,13 +47,20 @@ class MontarTreinoActivity : AppCompatActivity() {
         setContentView(R.layout.activity_montar_treino)
         ajustarBarras()
 
-        val nomeAluno = intent.getStringExtra(EXTRA_NOME_ALUNO) ?: "Matheus Lima"
-        val matricula = intent.getStringExtra(EXTRA_MATRICULA) ?: "2024001"
+        // sem o uid do aluno nao tem onde salvar o treino
+        uidAluno = intent.getStringExtra(EXTRA_UID_ALUNO).orEmpty()
+        if (uidAluno.isEmpty()) {
+            finish()
+            return
+        }
+
+        val nomeAluno = intent.getStringExtra(EXTRA_NOME_ALUNO).orEmpty()
+        val email = intent.getStringExtra(EXTRA_EMAIL).orEmpty()
 
         findViewById<TextView>(R.id.txtAluno).text = buildSpannedString {
             append("Aluno: ")
             bold { append(nomeAluno) }
-            append(" · Matrícula $matricula")
+            append(" · $email")
         }
 
         edtNomeTreino = findViewById(R.id.edtNomeTreino)
@@ -112,14 +126,65 @@ class MontarTreinoActivity : AppCompatActivity() {
 
         if (!valido) return
 
-        // TODO: salvar o treino no backend. Os dados estão em:
-        //  edtNomeTreino, spTipo.selectedItem, spDias.selectedItem e, para cada filho de
-        //  containerExercicios: edtNomeExercicio, edtSeries, edtRepeticoes, edtCarga, edtDescanso
-        AlertDialog.Builder(this)
-            .setMessage("Treino salvo com sucesso!")
-            .setCancelable(false)
-            .setPositiveButton("OK") { _, _ -> finish() }
-            .show()
+        // cada exercicio vira um mapa dentro da lista "exercicios" do treino
+        val exercicios = mutableListOf<Map<String, Any>>()
+        for (i in 0 until containerExercicios.childCount) {
+            val item = containerExercicios.getChildAt(i)
+            exercicios.add(
+                mapOf(
+                    "nome" to texto(item, R.id.edtNomeExercicio),
+                    "series" to (texto(item, R.id.edtSeries).toIntOrNull() ?: 0),
+                    "repeticoes" to (texto(item, R.id.edtRepeticoes).toIntOrNull() ?: 0),
+                    "carga" to texto(item, R.id.edtCarga),
+                    "descanso" to texto(item, R.id.edtDescanso),
+                    "equipamentos" to listOf<String>()
+                )
+            )
+        }
+
+        val treino = hashMapOf(
+            "nome" to edtNomeTreino.text.toString().trim(),
+            "tipo" to spTipo.selectedItem.toString(),
+            "dias" to converterDias(spDias.selectedItem.toString()),
+            "ordem" to 100, // treinos montados pelo admin aparecem depois dos de exemplo
+            "exercicios" to exercicios,
+            "criadoEm" to FieldValue.serverTimestamp()
+        )
+
+        val btnSalvar = findViewById<View>(R.id.btnSalvarTreino)
+        btnSalvar.isEnabled = false
+
+        // mesmo lugar que o TreinosRepositorio le: usuarios/{uid}/treinos
+        db.collection("usuarios").document(uidAluno).collection("treinos").add(treino)
+            .addOnSuccessListener {
+                AlertDialog.Builder(this)
+                    .setMessage("Treino salvo com sucesso!")
+                    .setCancelable(false)
+                    .setPositiveButton("OK") { _, _ -> finish() }
+                    .show()
+            }
+            .addOnFailureListener { e ->
+                btnSalvar.isEnabled = true
+                Log.e("FIREBASE", "Erro ao salvar o treino", e)
+                Popups.avisarErro(this, e)
+            }
+    }
+
+    private fun texto(item: View, id: Int): String =
+        item.findViewById<EditText>(id).text.toString().trim()
+
+    // "Segunda e Quinta" -> ["seg", "qui"], que eh o formato que a Home do aluno usa
+    private fun converterDias(texto: String): List<String> {
+        if (texto == "Todos os dias") return listOf("seg", "ter", "qua", "qui", "sex", "sab", "dom")
+
+        val dias = mutableListOf<String>()
+        if (texto.contains("Segunda")) dias.add("seg")
+        if (texto.contains("Terça")) dias.add("ter")
+        if (texto.contains("Quarta")) dias.add("qua")
+        if (texto.contains("Quinta")) dias.add("qui")
+        if (texto.contains("Sexta")) dias.add("sex")
+        if (texto.contains("Sábado")) dias.add("sab")
+        return dias
     }
 
     // Cabeçalho ocupa a barra de status; o rodapé acompanha o teclado
