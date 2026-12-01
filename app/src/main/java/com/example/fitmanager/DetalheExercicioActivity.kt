@@ -29,7 +29,14 @@ class DetalheExercicioActivity : AppCompatActivity() {
     private var treinoId = ""
     private var indice = -1
 
+    // O exercício vem do treino do aluno; o link do vídeo vem do catálogo de exercícios do admin
+    private var treinoAtual: Treino? = null
+    private var exercicioAtual: ExercicioTreino? = null
+    private var catalogo: ExercicioAdmin? = null
+
     private var ouvinte: ListenerRegistration? = null
+    private var ouvinteCatalogo: ListenerRegistration? = null
+    private var nomeObservado = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,6 +76,8 @@ class DetalheExercicioActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         ouvinte?.remove()
+        ouvinteCatalogo?.remove()
+        ouvinteCatalogo = null
     }
 
     // Lê o treino no Firestore e mostra o exercício escolhido (atualiza se o instrutor mudar algo)
@@ -94,19 +103,53 @@ class DetalheExercicioActivity : AppCompatActivity() {
             return
         }
 
+        treinoAtual = treino
+        exercicioAtual = exercicio
+        observarCatalogo(exercicio.nome)
+        atualizarTela()
+    }
+
+    // Procura o mesmo exercício no catálogo do admin (pelo nome) para pegar o link do vídeo
+    private fun observarCatalogo(nome: String) {
+        if (ouvinteCatalogo != null && nome == nomeObservado) return
+
+        ouvinteCatalogo?.remove()
+        nomeObservado = nome
+        catalogo = null
+
+        ouvinteCatalogo = ExerciciosRepositorio.observarPorNome(
+            nome,
+            aoMudar = { encontrado ->
+                catalogo = encontrado
+                atualizarTela()
+            },
+            // O catálogo é um complemento: se falhar, a tela continua funcionando sem o vídeo
+            aoErro = { erro -> Log.e("FIREBASE", "Erro ao ler o catálogo de exercícios", erro) }
+        )
+    }
+
+    private fun atualizarTela() {
+        val treino = treinoAtual ?: return
+        val exercicio = exercicioAtual ?: return
+
+        // Se o treino não lista equipamentos, usa o aparelho cadastrado no catálogo
+        val equipamentos = exercicio.equipamentos.ifEmpty {
+            listOfNotNull(catalogo?.aparelho?.takeIf { it.isNotBlank() && it != "Nenhum" })
+        }
+
         findViewById<TextView>(R.id.txtGrupoHeader).text = treino.nome
         findViewById<TextView>(R.id.txtNomeExercicio).text = exercicio.nome
         findViewById<TextView>(R.id.txtResumo).text =
             "${treino.nome} · ${exercicio.series} séries · ${exercicio.repeticoes} repetições"
         findViewById<TextView>(R.id.txtEquipamentos).text =
-            if (exercicio.equipamentos.isEmpty()) {
+            if (equipamentos.isEmpty()) {
                 "Nenhum equipamento informado"
             } else {
-                exercicio.equipamentos.joinToString("\n") { "• $it" }
+                equipamentos.joinToString("\n") { "• $it" }
             }
     }
 
-    // Popup informando onde o vídeo do YouTube seria exibido
+    // Popup da demonstração: mostra o link do YouTube (se o exercício tiver) com botão para abrir
     private fun mostrarPopupDemonstracao() {
         val dialog = Dialog(this)
         dialog.setContentView(R.layout.dialog_demonstracao)
@@ -115,6 +158,21 @@ class DetalheExercicioActivity : AppCompatActivity() {
             (resources.displayMetrics.widthPixels * 0.85).toInt(),
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+
+        val link = catalogo?.video.orEmpty()
+        if (link.isNotBlank()) {
+            dialog.findViewById<TextView>(R.id.txtDescricaoDemo).text =
+                "Assista à execução correta deste exercício no YouTube:"
+
+            val txtLink = dialog.findViewById<TextView>(R.id.txtLinkDemo)
+            txtLink.text = link
+            txtLink.visibility = View.VISIBLE
+            txtLink.setOnClickListener { abrirLink(this, link) }
+
+            val btnAbrir = dialog.findViewById<View>(R.id.btnAbrirVideo)
+            btnAbrir.visibility = View.VISIBLE
+            btnAbrir.setOnClickListener { abrirLink(this, link) }
+        }
 
         dialog.findViewById<View>(R.id.btnFecharDemo).setOnClickListener { dialog.dismiss() }
         dialog.show()
