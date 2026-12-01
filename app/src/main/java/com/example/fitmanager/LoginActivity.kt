@@ -44,7 +44,11 @@ class LoginActivity : AppCompatActivity() {
             startActivity(Intent(this, CadastroActivity::class.java))
         }
 
-
+        // se ja tem alguem logado, pula o login
+        val usuarioLogado = auth.currentUser
+        if (usuarioLogado != null) {
+            abrirTelaInicial(usuarioLogado.uid)
+        }
     }
 
 
