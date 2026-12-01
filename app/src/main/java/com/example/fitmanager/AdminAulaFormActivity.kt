@@ -4,6 +4,7 @@ import android.app.TimePickerDialog
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Spinner
 import android.widget.TextView
@@ -27,6 +28,10 @@ class AdminAulaFormActivity : AppCompatActivity() {
     private var aulaId: String? = null
     private var aulaOriginal: AulaAdmin? = null
 
+    // instrutores sao os usuarios admin. As duas listas andam juntas (mesma posicao)
+    private val nomesInstrutores = mutableListOf<String>()
+    private val uidsInstrutores = mutableListOf<String>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -43,15 +48,49 @@ class AdminAulaFormActivity : AppCompatActivity() {
         txtFim.setOnClickListener { escolherHorario(txtFim) }
 
         aulaId = intent.getStringExtra(EXTRA_AULA_ID)
-        val id = aulaId
-        if (id != null) carregarAulaParaEdicao(id)
+        if (aulaId != null) {
+            findViewById<TextView>(R.id.txtTituloForm).text = "Editar Aula"
+        }
+
+        // so libera o salvar depois que os instrutores (e a aula, se for edicao) carregarem
+        findViewById<View>(R.id.btnSalvar).isEnabled = false
+        carregarInstrutores()
     }
 
-    // Edição: busca a aula, muda o título e preenche os campos
+    // busca os admins no Firestore para montar a lista do campo Instrutor
+    private fun carregarInstrutores() {
+        db.collection("usuarios").whereEqualTo("tipo", "admin").get()
+            .addOnSuccessListener { resultado ->
+                val admins = resultado.documents.sortedBy { it.getString("nome").orEmpty() }
+                for (doc in admins) {
+                    nomesInstrutores.add(doc.getString("nome").orEmpty())
+                    uidsInstrutores.add(doc.id)
+                }
+
+                val id = aulaId
+                if (id != null) {
+                    carregarAulaParaEdicao(id)
+                } else {
+                    mostrarInstrutores()
+                    findViewById<View>(R.id.btnSalvar).isEnabled = true
+                }
+            }
+            .addOnFailureListener { e ->
+                Log.e("FIREBASE", "Erro ao carregar os instrutores", e)
+                Toast.makeText(this, "Erro: ${e.message}", Toast.LENGTH_LONG).show()
+                finish()
+            }
+    }
+
+    private fun mostrarInstrutores() {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, nomesInstrutores)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        findViewById<Spinner>(R.id.spnInstrutor).adapter = adapter
+    }
+
+    // Edição: busca a aula e preenche os campos
     private fun carregarAulaParaEdicao(id: String) {
-        findViewById<TextView>(R.id.txtTituloForm).text = "Editar Aula"
         val btnSalvar = findViewById<View>(R.id.btnSalvar)
-        btnSalvar.isEnabled = false
 
         db.collection("aulas").document(id).get()
             .addOnSuccessListener { doc ->
@@ -78,7 +117,14 @@ class AdminAulaFormActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.txtFim).text = aula.fim
         findViewById<EditText>(R.id.edtVagas).setText(aula.vagas.toString())
 
-        selecionar(R.id.spnInstrutor, R.array.instrutores, aula.instrutor)
+        // aula antiga com instrutor que nao esta na lista: coloca ele para nao trocar sem querer
+        if (!nomesInstrutores.contains(aula.instrutor)) {
+            nomesInstrutores.add(aula.instrutor)
+            uidsInstrutores.add(aula.instrutorUid)
+        }
+        mostrarInstrutores()
+        findViewById<Spinner>(R.id.spnInstrutor).setSelection(nomesInstrutores.indexOf(aula.instrutor))
+
         selecionar(R.id.spnDia, R.array.dias_semana, aula.dia)
         selecionar(R.id.spnEquipamento, R.array.equipamentos_aula, aula.equipamento)
     }
@@ -127,10 +173,16 @@ class AdminAulaFormActivity : AppCompatActivity() {
             Toast.makeText(this, "O horário de fim deve ser depois do início", Toast.LENGTH_SHORT).show()
             return
         }
+        val posInstrutor = findViewById<Spinner>(R.id.spnInstrutor).selectedItemPosition
+        if (posInstrutor < 0) {
+            Toast.makeText(this, "Nenhum instrutor cadastrado", Toast.LENGTH_SHORT).show()
+            return
+        }
 
         val dados = hashMapOf<String, Any>(
             "nome" to nome,
-            "instrutor" to findViewById<Spinner>(R.id.spnInstrutor).selectedItem.toString(),
+            "instrutor" to nomesInstrutores[posInstrutor],
+            "instrutorUid" to uidsInstrutores[posInstrutor],
             "dia" to findViewById<Spinner>(R.id.spnDia).selectedItem.toString(),
             "equipamento" to findViewById<Spinner>(R.id.spnEquipamento).selectedItem.toString(),
             "inicio" to inicio,

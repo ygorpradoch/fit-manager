@@ -27,12 +27,7 @@ class AdminAulaDetalheActivity : AppCompatActivity() {
     private var ouvinte: ListenerRegistration? = null
     private var aulaId = ""
 
-    // Matrículas de exemplo dos instrutores (virão de um cadastro de instrutores depois)
-    private val matriculas = mapOf(
-        "Ronnison" to "205304",
-        "Marcelo" to "205311",
-        "Camila" to "205327"
-    )
+    private var uidInstrutorMostrado = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +82,7 @@ class AdminAulaDetalheActivity : AppCompatActivity() {
         texto(R.id.txtTituloDetalhe, aula.nome)
         texto(R.id.txtInicialInstrutor, aula.instrutor.take(2).uppercase())
         texto(R.id.txtNomeInstrutor, aula.instrutor)
-        texto(R.id.txtMatriculaInstrutor, "Matrícula ${matriculas[aula.instrutor] ?: "-"}")
+        mostrarEmailInstrutor(aula.instrutorUid)
         texto(R.id.txtDia, aula.dia)
         texto(R.id.txtHorario, "${aula.inicio} - ${aula.fim}")
         texto(R.id.txtAlunos, "${aula.matriculados}/${aula.vagas}")
@@ -101,6 +96,21 @@ class AdminAulaDetalheActivity : AppCompatActivity() {
             texto(idsData[i], datas[i])
             texto(idsHora[i], aula.inicio)
         }
+    }
+
+    // o e-mail fica no cadastro do instrutor (usuarios/{uid}), entao busca la
+    private fun mostrarEmailInstrutor(uid: String) {
+        if (uid == uidInstrutorMostrado) return
+        uidInstrutorMostrado = uid
+
+        if (uid.isEmpty()) {
+            texto(R.id.txtMatriculaInstrutor, "")
+            return
+        }
+        db.collection("usuarios").document(uid).get()
+            .addOnSuccessListener { doc ->
+                texto(R.id.txtMatriculaInstrutor, doc.getString("email").orEmpty())
+            }
     }
 
     private fun texto(id: Int, valor: String) {
