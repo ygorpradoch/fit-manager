@@ -2,52 +2,27 @@ package com.example.fitmanager
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.button.MaterialButton
-
-
-data class ExercicioAdmin(
-    val nome: String,
-    val categorias: List<String>,
-    val aparelho: String,
-    val dificuldade: String,
-    val instrucoes: String,
-    val video: String
-) : java.io.Serializable
+import com.google.firebase.firestore.ListenerRegistration
 
 class AdminExerciciosActivity : AppCompatActivity() {
 
-    private val exercicios = mutableListOf(
-        ExercicioAdmin(
-            "Supino Reto", listOf("Peito", "Braços"), "Banco de Supino", "Intermediário",
-            "Deite no banco com os pés apoiados no chão, segure a barra com as mãos um pouco mais afastadas que a largura dos ombros e desça controladamente até tocar o peito, empurrando de volta em seguida.",
-            "https://www.youtube.com/results?search_query=supino+reto"
-        ),
-        ExercicioAdmin(
-            "Agachamento", listOf("Pernas"), "Barra", "Iniciante",
-            "Fique com os pés na largura dos ombros, desça o quadril como se fosse sentar mantendo as costas retas e volte a ficar em pé.",
-            ""
-        ),
-        ExercicioAdmin(
-            "Levantamento Terra", listOf("Costas", "Pernas"), "Barra", "Avançado",
-            "Com a barra no chão, segure com as mãos na largura dos ombros e levante mantendo a coluna reta até ficar em pé.",
-            ""
-        ),
-        ExercicioAdmin(
-            "Rosca Direta", listOf("Braços"), "Halteres", "Iniciante",
-            "Em pé, segure os halteres com as palmas para frente e dobre os cotovelos levando o peso até a altura dos ombros.",
-            ""
-        )
-    )
+    private var exercicios = listOf<ExercicioAdmin>()
+    private var ouvinte: ListenerRegistration? = null
+    private var carregou = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,19 +36,62 @@ class AdminExerciciosActivity : AppCompatActivity() {
             startActivity(Intent(this, AdminExercicioFormActivity::class.java))
         }
 
+        // Filtra a lista enquanto o usuário digita
         findViewById<EditText>(R.id.edtBuscar).doAfterTextChanged { renderizarLista() }
 
         BarraNavegacaoAdmin.configurar(this, ItemNavAdmin.EXERCICIOS)
-        renderizarLista()
     }
 
+    // O ouvinte do Firestore liga quando a tela aparece e desliga quando ela sai
+    override fun onStart() {
+        super.onStart()
+        observarExercicios()
+    }
 
+    override fun onStop() {
+        super.onStop()
+        ouvinte?.remove()
+    }
+
+    // Lê a coleção "exercicios" e atualiza a lista sempre que algo mudar no banco
+    private fun observarExercicios() {
+        ouvinte = ExerciciosRepositorio.observar(
+            aoMudar = { lista ->
+                exercicios = lista
+                carregou = true
+                renderizarLista()
+            },
+            aoErro = { erro ->
+                Log.e("FIREBASE", "Erro ao ler os exercícios", erro)
+                Popups.avisarErro(this, erro)
+            }
+        )
+    }
+
+    // Monta um card por exercício, respeitando o texto da busca
     private fun renderizarLista() {
+        if (!carregou) return
+
         val container = findViewById<LinearLayout>(R.id.listaExercicios)
         val filtro = findViewById<EditText>(R.id.edtBuscar).text.toString().trim()
         container.removeAllViews()
 
-        for (exercicio in exercicios.filter { it.nome.contains(filtro, ignoreCase = true) }) {
+        val lista = exercicios.filter { it.nome.contains(filtro, ignoreCase = true) }
+
+        if (lista.isEmpty()) {
+            val vazio = TextView(this)
+            vazio.text = if (filtro.isEmpty()) {
+                "Nenhum exercício cadastrado. Toque em + Adicionar."
+            } else {
+                "Nenhum exercício encontrado."
+            }
+            vazio.setTextColor(ContextCompat.getColor(this, R.color.fm_muted))
+            vazio.setPadding(0, (24 * resources.displayMetrics.density).toInt(), 0, 0)
+            container.addView(vazio)
+            return
+        }
+
+        for (exercicio in lista) {
             val card = layoutInflater.inflate(R.layout.item_admin_exercicio, container, false)
             card.findViewById<TextView>(R.id.txtNomeExercicio).text = exercicio.nome
             card.findViewById<TextView>(R.id.txtCategoria).text = exercicio.categorias.firstOrNull() ?: ""
@@ -81,7 +99,6 @@ class AdminExerciciosActivity : AppCompatActivity() {
             container.addView(card)
         }
     }
-
 
     // usa o mesmo popup de menu das aulas, so troca os textos dos botoes
     private fun mostrarMenu(exercicio: ExercicioAdmin) {
@@ -95,14 +112,14 @@ class AdminExerciciosActivity : AppCompatActivity() {
         dialog.findViewById<View>(R.id.btnVerDetalhes).setOnClickListener {
             dialog.dismiss()
             val intent = Intent(this, AdminExercicioDetalheActivity::class.java)
-            intent.putExtra(AdminExercicioDetalheActivity.EXTRA_EXERCICIO, exercicio)
+            intent.putExtra(AdminExercicioDetalheActivity.EXTRA_EXERCICIO_ID, exercicio.id)
             startActivity(intent)
         }
 
         dialog.findViewById<View>(R.id.btnEditar).setOnClickListener {
             dialog.dismiss()
             val intent = Intent(this, AdminExercicioFormActivity::class.java)
-            intent.putExtra(AdminExercicioFormActivity.EXTRA_EXERCICIO, exercicio)
+            intent.putExtra(AdminExercicioFormActivity.EXTRA_EXERCICIO_ID, exercicio.id)
             startActivity(intent)
         }
 
@@ -117,12 +134,31 @@ class AdminExerciciosActivity : AppCompatActivity() {
                 textoDireita = "Confirmar",
                 estiloDireita = EstiloBotao.PERIGO
             ) {
-                exercicios.remove(exercicio)
-                renderizarLista()
+                excluirExercicio(exercicio)
             }
         }
 
         dialog.show()
+    }
+
+    // Apaga o exercício do catálogo e dos treinos; a lista se atualiza sozinha pelo ouvinte
+    private fun excluirExercicio(exercicio: ExercicioAdmin) {
+        ExerciciosRepositorio.excluir(
+            exercicio,
+            aoErro = { erro ->
+                Log.e("FIREBASE", "Erro ao excluir o exercício", erro)
+                Popups.avisarErro(this, erro)
+            },
+            aoTerminar = { treinosAtualizados ->
+                if (!treinosAtualizados) {
+                    Toast.makeText(
+                        this,
+                        "Exercício excluído, mas não foi possível removê-lo dos treinos dos alunos",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        )
     }
 
     private fun ajustarBarras() {
