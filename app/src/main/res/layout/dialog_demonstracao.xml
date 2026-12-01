@@ -24,6 +24,7 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/txtDescricaoDemo"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -32,12 +33,37 @@
             android:textColor="@color/fm_muted"
             android:textSize="14sp" />
 
+        <!-- Só aparece quando o exercício tem link de vídeo cadastrado -->
+        <TextView
+            android:id="@+id/txtLinkDemo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="2"
+            android:textColor="@color/fm_blue"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAbrirVideo"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="16dp"
+            android:text="Abrir no YouTube"
+            android:visibility="gone"
+            app:backgroundTint="@color/fm_blue"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_play"
+            app:iconGravity="textStart" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnFecharDemo"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="12dp"
             android:text="Fechar"
             android:textColor="@color/fm_blue"
             app:cornerRadius="14dp"
