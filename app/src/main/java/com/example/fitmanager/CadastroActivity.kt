@@ -12,6 +12,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 
 class CadastroActivity : AppCompatActivity() {
@@ -88,7 +89,9 @@ class CadastroActivity : AppCompatActivity() {
         val usuario = hashMapOf(
             "nome" to nome,
             "email" to email,
-            "tipo" to "aluno"
+            "tipo" to "aluno",
+            "ativo" to true,
+            "criadoEm" to FieldValue.serverTimestamp()
         )
 
         db.collection("usuarios").document(uid).set(usuario)

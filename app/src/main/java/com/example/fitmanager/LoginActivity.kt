@@ -44,7 +44,11 @@ class LoginActivity : AppCompatActivity() {
             startActivity(Intent(this, CadastroActivity::class.java))
         }
 
-
+        // se ja tem alguem logado, pula o login
+        val usuarioLogado = auth.currentUser
+        if (usuarioLogado != null) {
+            abrirTelaInicial(usuarioLogado.uid)
+        }
     }
 
 
@@ -53,6 +57,7 @@ class LoginActivity : AppCompatActivity() {
         val senha = edtSenha.text.toString()
 
         txtErro.visibility = View.GONE
+        txtErro.text = "E-mail ou senha incorretos"
 
         if (email.isEmpty()) {
             edtEmail.error = "Preencha este campo"
@@ -86,6 +91,15 @@ class LoginActivity : AppCompatActivity() {
     private fun abrirTelaInicial(uid: String) {
         db.collection("usuarios").document(uid).get()
             .addOnSuccessListener { doc ->
+                // conta excluida pelo admin (sem documento) ou desativada nao entra
+                if (!doc.exists() || doc.getBoolean("ativo") == false) {
+                    auth.signOut()
+                    btnEntrar.isEnabled = true
+                    txtErro.text = "Sua conta está desativada. Procure a academia"
+                    txtErro.visibility = View.VISIBLE
+                    return@addOnSuccessListener
+                }
+
                 val tipo = doc.getString("tipo")
                 val destino = if (tipo == "admin") AdminHomeActivity::class.java else HomeActivity::class.java
                 startActivity(Intent(this, destino))

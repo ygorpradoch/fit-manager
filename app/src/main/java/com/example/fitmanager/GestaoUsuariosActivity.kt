@@ -2,6 +2,7 @@ package com.example.fitmanager
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -15,12 +16,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.core.widget.doOnTextChanged
 import com.google.android.material.button.MaterialButton
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 
-// Modelo de um usuário (dados de exemplo, sem banco por enquanto)
+// Um aluno da coleção "usuarios" do Firestore
 data class Usuario(
+    val uid: String,
     val nome: String,
-    val matricula: String,
-    var ativo: Boolean = true
+    val email: String,
+    val ativo: Boolean
 ) {
     // "Matheus Lima" -> "ML"
     val iniciais: String
@@ -32,11 +36,10 @@ data class Usuario(
 
 class GestaoUsuariosActivity : AppCompatActivity() {
 
-    private val usuarios = mutableListOf(
-        Usuario("Matheus Lima", "2024001"),
-        Usuario("Arthur Dio.", "2024002"),
-        Usuario("Paulo Luan", "2024003")
-    )
+    private val db = FirebaseFirestore.getInstance()
+    private var ouvinte: ListenerRegistration? = null
+
+    private var usuarios = listOf<Usuario>()
 
     private lateinit var edtBusca: EditText
     private lateinit var listaUsuarios: LinearLayout
@@ -60,10 +63,43 @@ class GestaoUsuariosActivity : AppCompatActivity() {
         edtBusca.doOnTextChanged { _, _, _, _ -> montarLista() }
 
         BarraNavegacaoAdmin.configurar(this, ItemNavAdmin.USUARIOS)
-        montarLista()
     }
 
-    // Monta um card por usuário, aplicando o filtro da busca (nome ou matrícula)
+    override fun onStart() {
+        super.onStart()
+        lerUsuarios()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ouvinte?.remove()
+    }
+
+    // le so os alunos da colecao "usuarios" e atualiza a lista quando algo mudar
+    private fun lerUsuarios() {
+        ouvinte = db.collection("usuarios").whereEqualTo("tipo", "aluno")
+            .addSnapshotListener { resultado, erro ->
+                if (erro != null) {
+                    Log.e("FIREBASE", "Erro ao ler os usuários", erro)
+                    Popups.avisarErro(this, erro)
+                    return@addSnapshotListener
+                }
+                if (resultado == null) return@addSnapshotListener
+
+                usuarios = resultado.documents.map { doc ->
+                    Usuario(
+                        uid = doc.id,
+                        nome = doc.getString("nome").orEmpty(),
+                        email = doc.getString("email").orEmpty(),
+                        ativo = doc.getBoolean("ativo") ?: true
+                    )
+                }.sortedBy { it.nome.lowercase() }
+
+                montarLista()
+            }
+    }
+
+    // Monta um card por usuário, aplicando o filtro da busca (nome ou e-mail)
     private fun montarLista() {
         listaUsuarios.removeAllViews()
         val filtro = edtBusca.text.toString().trim()
@@ -71,7 +107,7 @@ class GestaoUsuariosActivity : AppCompatActivity() {
         val filtrados = usuarios.filter {
             filtro.isEmpty() ||
                 it.nome.contains(filtro, ignoreCase = true) ||
-                it.matricula.contains(filtro)
+                it.email.contains(filtro, ignoreCase = true)
         }
 
         if (filtrados.isEmpty()) {
@@ -90,8 +126,8 @@ class GestaoUsuariosActivity : AppCompatActivity() {
             card.findViewById<TextView>(R.id.txtAvatarUsuario).text = usuario.iniciais
             card.findViewById<TextView>(R.id.txtNomeUsuario).text = usuario.nome
             card.findViewById<TextView>(R.id.txtMatriculaUsuario).text =
-                if (usuario.ativo) "Matrícula ${usuario.matricula}"
-                else "Matrícula ${usuario.matricula} · Desativado"
+                if (usuario.ativo) usuario.email
+                else "${usuario.email} · Desativado"
 
             // Usuário desativado fica mais apagado
             card.alpha = if (usuario.ativo) 1f else 0.55f
@@ -116,8 +152,9 @@ class GestaoUsuariosActivity : AppCompatActivity() {
         dialog.findViewById<View>(R.id.btnMontarTreino).setOnClickListener {
             dialog.dismiss()
             val intent = Intent(this, MontarTreinoActivity::class.java)
+            intent.putExtra(MontarTreinoActivity.EXTRA_UID_ALUNO, usuario.uid)
             intent.putExtra(MontarTreinoActivity.EXTRA_NOME_ALUNO, usuario.nome)
-            intent.putExtra(MontarTreinoActivity.EXTRA_MATRICULA, usuario.matricula)
+            intent.putExtra(MontarTreinoActivity.EXTRA_EMAIL, usuario.email)
             startActivity(intent)
         }
 
@@ -126,9 +163,7 @@ class GestaoUsuariosActivity : AppCompatActivity() {
             if (usuario.ativo) {
                 confirmarDesativacao(usuario)
             } else {
-                usuario.ativo = true
-                montarLista()
-                Toast.makeText(this, "Usuário reativado.", Toast.LENGTH_SHORT).show()
+                mudarAtivo(usuario, true)
             }
         }
 
@@ -150,10 +185,18 @@ class GestaoUsuariosActivity : AppCompatActivity() {
             textoDireita = "Confirmar",
             estiloDireita = EstiloBotao.PERIGO
         ) {
-            usuario.ativo = false
-            montarLista()
-            Toast.makeText(this, "Usuário desativado.", Toast.LENGTH_SHORT).show()
+            mudarAtivo(usuario, false)
         }
+    }
+
+    // grava o campo "ativo"; a lista atualiza sozinha pelo ouvinte
+    private fun mudarAtivo(usuario: Usuario, ativo: Boolean) {
+        db.collection("usuarios").document(usuario.uid).update("ativo", ativo)
+            .addOnSuccessListener {
+                val texto = if (ativo) "Usuário reativado." else "Usuário desativado."
+                Toast.makeText(this, texto, Toast.LENGTH_SHORT).show()
+            }
+            .addOnFailureListener { e -> Popups.avisarErro(this, e) }
     }
 
     private fun confirmarExclusao(usuario: Usuario) {
@@ -166,10 +209,18 @@ class GestaoUsuariosActivity : AppCompatActivity() {
             textoDireita = "Excluir",
             estiloDireita = EstiloBotao.PERIGO
         ) {
-            usuarios.remove(usuario)
-            montarLista()
-            Toast.makeText(this, "Conta excluída.", Toast.LENGTH_SHORT).show()
+            excluir(usuario)
         }
+    }
+
+    // apaga so o documento no Firestore. A conta no Auth so pode ser apagada por um
+    // servidor, mas sem o documento o login ja bloqueia o acesso
+    private fun excluir(usuario: Usuario) {
+        db.collection("usuarios").document(usuario.uid).delete()
+            .addOnSuccessListener {
+                Toast.makeText(this, "Conta excluída.", Toast.LENGTH_SHORT).show()
+            }
+            .addOnFailureListener { e -> Popups.avisarErro(this, e) }
     }
 
     private fun ajustarBarras() {

@@ -2,6 +2,7 @@ package com.example.fitmanager
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -13,14 +14,21 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.google.android.material.button.MaterialButton
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 
-// Modelo de uma aula (dados de exemplo, sem banco por enquanto)
+// aula como o aluno enxerga: vagas e inscrito ja calculados
 data class Aula(
+    val id: String,
     val nome: String,
+    val dia: String,
     val horario: String,
     val instrutor: String,
-    var vagas: Int,
-    var inscrito: Boolean
+    val vagas: Int,
+    val inscrito: Boolean
 ) {
     // "08:00 - 09:00" -> "08:00"
     val horaInicio: String get() = horario.substringBefore(" - ")
@@ -28,40 +36,22 @@ data class Aula(
 
 class AulasActivity : AppCompatActivity() {
 
+    private val db = FirebaseFirestore.getInstance()
+    private val auth = FirebaseAuth.getInstance()
+
     private val idsDias = listOf(
         R.id.chipSeg, R.id.chipTer, R.id.chipQua, R.id.chipQui,
         R.id.chipSex, R.id.chipSab, R.id.chipDom
     )
 
-    // Uma lista de aulas para cada dia, na ordem Seg, Ter, Qua, Qui, Sex, Sáb, Dom
-    private val aulasPorDia = listOf(
-        mutableListOf(
-            Aula("Musculação Guiada", "07:00 - 08:00", "Carla Souza", 8, false),
-            Aula("Spinning", "18:00 - 19:00", "Rafael Lima", 2, false)
-        ),
-        mutableListOf(
-            Aula("Funcional", "07:00 - 08:00", "Bruna Alves", 6, false),
-            Aula("Pilates", "09:00 - 10:00", "Camila Rocha", 0, false),
-            Aula("Crossfit", "18:00 - 19:00", "Diego Martins", 3, false)
-        ),
-        mutableListOf(
-            Aula("Zumba", "08:00 - 09:00", "Thiago Narak", 10, false),
-            Aula("Boxe", "19:00 - 20:00", "Marcos Vieira", 5, true)
-        ),
-        mutableListOf(
-            Aula("Ioga", "08:00 - 09:00", "Ronnison", 5, false),
-            Aula("Zumba", "10:00 - 11:00", "Thiago Narak", 0, false),
-            Aula("Jiu Jitsu", "19:00 - 20:00", "Nascimento", 4, true)
-        ),
-        mutableListOf(
-            Aula("Spinning", "07:00 - 08:00", "Rafael Lima", 7, false),
-            Aula("Ioga", "18:00 - 19:00", "Ronnison", 0, false)
-        ),
-        mutableListOf(
-            Aula("Funcional", "09:00 - 10:00", "Bruna Alves", 12, false)
-        ),
-        mutableListOf<Aula>()
+    // mesmos nomes que o admin grava no campo "dia"
+    private val nomesDias = listOf(
+        "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"
     )
+
+    private var aulas = listOf<Aula>()
+    private var ouvinte: ListenerRegistration? = null
+    private var carregou = false
 
     private var diaSelecionado = 3 // começa na quinta, como no protótipo
 
@@ -86,6 +76,52 @@ class AulasActivity : AppCompatActivity() {
         selecionarDia(diaSelecionado)
     }
 
+    // liga a leitura quando a tela aparece e desliga quando sai
+    override fun onStart() {
+        super.onStart()
+        lerAulas()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ouvinte?.remove()
+    }
+
+    // le a colecao "aulas" e atualiza a tela sempre que algo mudar no banco
+    private fun lerAulas() {
+        val uid = auth.currentUser?.uid.orEmpty()
+
+        ouvinte = db.collection("aulas").addSnapshotListener { resultado, erro ->
+            if (erro != null) {
+                Log.e("FIREBASE", "Erro ao ler as aulas", erro)
+                Toast.makeText(this, "Não foi possível carregar as aulas", Toast.LENGTH_LONG).show()
+                return@addSnapshotListener
+            }
+            if (resultado == null) return@addSnapshotListener
+
+            aulas = resultado.documents.map { criarAula(it, uid) }
+            carregou = true
+            montarLista()
+        }
+    }
+
+    // transforma um documento do Firestore em uma Aula
+    private fun criarAula(doc: DocumentSnapshot, uid: String): Aula {
+        val vagas = doc.getLong("vagas")?.toInt() ?: 0
+        val matriculados = doc.getLong("matriculados")?.toInt() ?: 0
+        val alunos = doc.get("alunos") as? List<*>
+
+        return Aula(
+            id = doc.id,
+            nome = doc.getString("nome").orEmpty(),
+            dia = doc.getString("dia").orEmpty(),
+            horario = "${doc.getString("inicio")} - ${doc.getString("fim")}",
+            instrutor = doc.getString("instrutor").orEmpty(),
+            vagas = vagas - matriculados,
+            inscrito = alunos?.contains(uid) == true
+        )
+    }
+
     private fun selecionarDia(indice: Int) {
         diaSelecionado = indice
         idsDias.forEachIndexed { i, id ->
@@ -103,12 +139,16 @@ class AulasActivity : AppCompatActivity() {
 
     // Monta um card para cada aula do dia selecionado
     private fun montarLista() {
+        if (!carregou) return
+
         val container = findViewById<LinearLayout>(R.id.listaAulas)
         container.removeAllViews()
 
-        val aulas = aulasPorDia[diaSelecionado]
+        val aulasDoDia = aulas
+            .filter { it.dia == nomesDias[diaSelecionado] }
+            .sortedBy { it.horario }
 
-        if (aulas.isEmpty()) {
+        if (aulasDoDia.isEmpty()) {
             val vazio = TextView(this)
             vazio.text = "Nenhuma aula neste dia."
             vazio.setTextColor(ContextCompat.getColor(this, R.color.fm_muted))
@@ -118,7 +158,7 @@ class AulasActivity : AppCompatActivity() {
             return
         }
 
-        for (aula in aulas) {
+        for (aula in aulasDoDia) {
             val card = layoutInflater.inflate(R.layout.item_aula, container, false)
 
             card.findViewById<TextView>(R.id.txtNomeAula).text = aula.nome
@@ -158,11 +198,71 @@ class AulasActivity : AppCompatActivity() {
             textoDireita = "Confirmar",
             estiloDireita = EstiloBotao.PRIMARIO
         ) {
-            aula.inscrito = true
-            aula.vagas -= 1
-            montarLista()
-            Toast.makeText(this, "Inscrição confirmada!", Toast.LENGTH_SHORT).show()
+            inscrever(aula)
         }
+    }
+
+    // usa transacao para conferir a vaga no banco na hora de gravar,
+    // assim dois alunos nao conseguem pegar a mesma ultima vaga
+    private fun inscrever(aula: Aula) {
+        val uid = auth.currentUser?.uid ?: return
+        val ref = db.collection("aulas").document(aula.id)
+
+        db.runTransaction { transacao ->
+            val doc = transacao.get(ref)
+            val vagas = doc.getLong("vagas") ?: 0
+            val matriculados = doc.getLong("matriculados") ?: 0
+            val alunos = doc.get("alunos") as? List<*> ?: emptyList<Any>()
+
+            if (alunos.contains(uid)) {
+                throw Exception("Você já está inscrito nesta aula")
+            }
+            if (matriculados >= vagas) {
+                throw Exception("Não há mais vagas nesta aula")
+            }
+
+            transacao.update(
+                ref,
+                "alunos", FieldValue.arrayUnion(uid),
+                "matriculados", matriculados + 1
+            )
+        }
+            .addOnSuccessListener {
+                Toast.makeText(this, "Inscrição confirmada!", Toast.LENGTH_SHORT).show()
+            }
+            .addOnFailureListener { e ->
+                Log.e("FIREBASE", "Erro ao se inscrever", e)
+                Toast.makeText(this, e.message ?: "Não foi possível se inscrever", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    // mesma ideia: so diminui se o aluno ainda estiver na lista
+    private fun cancelarInscricao(aula: Aula) {
+        val uid = auth.currentUser?.uid ?: return
+        val ref = db.collection("aulas").document(aula.id)
+
+        db.runTransaction { transacao ->
+            val doc = transacao.get(ref)
+            val matriculados = doc.getLong("matriculados") ?: 0
+            val alunos = doc.get("alunos") as? List<*> ?: emptyList<Any>()
+
+            if (!alunos.contains(uid)) {
+                throw Exception("Você não está inscrito nesta aula")
+            }
+
+            transacao.update(
+                ref,
+                "alunos", FieldValue.arrayRemove(uid),
+                "matriculados", maxOf(matriculados - 1, 0)
+            )
+        }
+            .addOnSuccessListener {
+                Toast.makeText(this, "Reserva cancelada.", Toast.LENGTH_SHORT).show()
+            }
+            .addOnFailureListener { e ->
+                Log.e("FIREBASE", "Erro ao cancelar a inscrição", e)
+                Toast.makeText(this, e.message ?: "Não foi possível cancelar", Toast.LENGTH_SHORT).show()
+            }
     }
 
     private fun confirmarCancelamento(aula: Aula) {
@@ -175,10 +275,7 @@ class AulasActivity : AppCompatActivity() {
             textoDireita = "Cancelar Reserva",
             estiloDireita = EstiloBotao.PERIGO
         ) {
-            aula.inscrito = false
-            aula.vagas += 1
-            montarLista()
-            Toast.makeText(this, "Reserva cancelada.", Toast.LENGTH_SHORT).show()
+            cancelarInscricao(aula)
         }
     }
 

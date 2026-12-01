@@ -82,16 +82,12 @@
                         android:textSize="17sp"
                         android:textStyle="bold" />
 
-                        <LinearLayout style="@style/LinhaExercicio">
-                            <TextView style="@style/NomeExercicio" android:text="Zumba" />
-                            <TextView style="@style/CargaExercicio" android:text="08:00 - 09:00" />
-                        </LinearLayout>
-                        <View style="@style/DivisorLinha" />
-
-                        <LinearLayout style="@style/LinhaExercicio">
-                            <TextView style="@style/NomeExercicio" android:text="Jiu Jitsu" />
-                            <TextView style="@style/CargaExercicio" android:text="13:00 - 15:00" />
-                        </LinearLayout>
+                    <!-- preenchida pelo codigo com as aulas de hoje -->
+                    <LinearLayout
+                        android:id="@+id/listaAulasDia"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -127,7 +123,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="1.230"
+                        android:id="@+id/txtTotalUsuarios"
+                        android:text="0"
                         android:textColor="@color/fm_text"
                         android:textSize="24sp"
                         android:textStyle="bold" />
@@ -136,7 +133,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="+18% vs. mês passado"
+                        android:id="@+id/txtVarUsuarios"
+                        android:text=""
                         android:textColor="@color/fm_green"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -168,16 +166,18 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="102"
+                        android:id="@+id/txtTotalAparelhos"
+                        android:text="0"
                         android:textColor="@color/fm_text"
                         android:textSize="24sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/txtVarAparelhos"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="+7% vs. mês passado"
+                        android:text=""
                         android:textColor="@color/fm_green"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -216,16 +216,18 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="36"
+                        android:id="@+id/txtTotalAulas"
+                        android:text="0"
                         android:textColor="@color/fm_text"
                         android:textSize="24sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/txtVarAulas"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="+7% vs. mês passado"
+                        android:text=""
                         android:textColor="@color/fm_green"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -260,85 +262,12 @@
                         android:textSize="17sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Zumba"
-                        android:textColor="@color/fm_text" />
-
-                    <ProgressBar
-                        style="?android:attr/progressBarStyleHorizontal"
+                    <!-- preenchida pelo codigo com as aulas que tem mais alunos -->
+                    <LinearLayout
+                        android:id="@+id/listaPopulares"
                         android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="4dp"
-                        android:max="100"
-                        android:progress="90"
-                        android:progressTint="@color/fm_blue" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Crossfit"
-                        android:textColor="@color/fm_text" />
-
-                    <ProgressBar
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="4dp"
-                        android:max="100"
-                        android:progress="80"
-                        android:progressTint="@color/fm_blue" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Yoga"
-                        android:textColor="@color/fm_text" />
-
-                    <ProgressBar
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="4dp"
-                        android:max="100"
-                        android:progress="65"
-                        android:progressTint="@color/fm_blue" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Spinning"
-                        android:textColor="@color/fm_text" />
-
-                    <ProgressBar
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="4dp"
-                        android:max="100"
-                        android:progress="55"
-                        android:progressTint="@color/fm_blue" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Boxe"
-                        android:textColor="@color/fm_text" />
-
-                    <ProgressBar
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="4dp"
-                        android:max="100"
-                        android:progress="40"
-                        android:progressTint="@color/fm_blue" />
+                        android:orientation="vertical" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
