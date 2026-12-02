@@ -58,8 +58,7 @@
             <TextView style="@style/RotuloCampo" android:text="Instrutor" />
             <Spinner
                 android:id="@+id/spnInstrutor"
-                style="@style/CampoSpinner"
-                android:entries="@array/instrutores" />
+                style="@style/CampoSpinner" />
 
             <TextView style="@style/RotuloCampo" android:text="Dia da Semana" />
             <Spinner
