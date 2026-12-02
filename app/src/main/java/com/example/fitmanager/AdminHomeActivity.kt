@@ -1,6 +1,5 @@
 package com.example.fitmanager
 
-import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -34,16 +33,6 @@ class AdminHomeActivity : AppCompatActivity() {
 
         BarraNavegacaoAdmin.configurar(this, ItemNavAdmin.HOME)
         mostrarNome()
-
-        findViewById<View>(R.id.btnSair).setOnClickListener { sair() }
-    }
-
-    // mesmo logout das Configuracoes do aluno: encerra a sessao e limpa as telas abertas
-    private fun sair() {
-        FirebaseAuth.getInstance().signOut()
-        val intent = Intent(this, LoginActivity::class.java)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        startActivity(intent)
     }
 
     // um ouvinte para cada colecao, assim os numeros mudam sozinhos

@@ -81,7 +81,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="12dp"
-                            tools:text="MA"
+                            android:text="RR"
                             android:textColor="@color/fm_muted"
                             android:textSize="16sp" />
 
@@ -94,7 +94,7 @@
                                 android:id="@+id/txtNomeInstrutor"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                tools:text="Marcelo Andrade"
+                                android:text="Ronnison"
                                 android:textColor="@color/fm_text"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
@@ -103,7 +103,7 @@
                                 android:id="@+id/txtMatriculaInstrutor"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                tools:text="marcelo@unifor.br"
+                                android:text="Matrícula 205304"
                                 android:textColor="@color/fm_muted"
                                 android:textSize="12sp" />
                         </LinearLayout>
